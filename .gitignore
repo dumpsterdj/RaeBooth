@@ -1,0 +1,14 @@
+node_modules
+dist
+dev-dist
+*.local
+.DS_Store
+
+# Downloaded by scripts/fetch-assets.mjs
+public/models/*.tflite
+public/mediapipe/
+
+# Playwright
+test-results/
+playwright-report/
+e2e/.downloads/
