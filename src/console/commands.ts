@@ -1,5 +1,7 @@
+import { MODE_LABEL, saveAllShots, shoot } from '../app/booth';
 import { controller } from '../app/controller';
 import { copyText, runExport, type ExportKind } from '../app/exporter';
+import { captionDate } from '../app/polaroid';
 import {
   ASPECTS,
   BG_MODES,
@@ -14,6 +16,7 @@ import {
   type Settings,
   type StyleId,
 } from '../engine/types';
+import { CAPTION_MAX, CAPTURE_MODES, POLAROID_FRAMES, TIMER_STEPS, useBooth } from '../state/booth';
 import { BUILTIN_PRESETS, log, useApp, useSettings, type DeepPartial } from '../state/store';
 import { copyShareLink } from '../state/share';
 import { completeLine, restOf, tokenize, type Completion } from './parse';
@@ -95,6 +98,14 @@ function num(arg: string | undefined, min: number, max: number): number | null {
 }
 
 const EXPORTS: readonly ExportKind[] = ['png', 'txt', 'html', 'ans', 'video', 'gif', 'player'];
+const TIMERS = TIMER_STEPS.map((t) => (t ? String(t) : 'off'));
+const POLAROID_USAGE = `[frame <${POLAROID_FRAMES.join('|')}> | caption [text]]`;
+
+function boothBusy(): boolean {
+  if (!useBooth.getState().busy && !useApp.getState().job) return false;
+  log('error', 'a capture or export is already running (Esc cancels it)');
+  return true;
+}
 
 export const COMMANDS: Command[] = [
   {
@@ -111,7 +122,95 @@ export const COMMANDS: Command[] = [
       }
       const w = Math.max(...COMMANDS.map((c) => (c.name + (c.usage ? ` ${c.usage}` : '')).length));
       log('out', COMMANDS.map((c) => `${(c.name + (c.usage ? ` ${c.usage}` : '')).padEnd(w)}  ${c.help}`).join('\n'));
-      log('info', 'Tab completes, Up/Down recall history. Shortcuts: Space play, 1-8 styles, C compare, F fullscreen, ? help');
+      log('info', 'Tab completes, Up/Down recall history. Shortcuts: Enter shoot, T timer, Space freeze/play, 1-8 effects, C compare, F fullscreen, ? help');
+    },
+  },
+  {
+    name: 'shoot',
+    usage: `[${CAPTURE_MODES.join('|')}]`,
+    help: 'take a picture, Polaroid, photo strip, GIF or video (uses the self-timer)',
+    choices: () => CAPTURE_MODES,
+    run: ([arg]) => {
+      const mode = arg === undefined ? useBooth.getState().mode : oneOf(arg, CAPTURE_MODES, 'capture mode');
+      if (!mode || boothBusy()) return;
+      if (!useApp.getState().media) return void log('error', 'start the camera (webcam) or open a picture first');
+      useBooth.getState().set({ mode });
+      const timer = useBooth.getState().timer;
+      log('ok', `${MODE_LABEL[mode].toLowerCase()}${timer ? ` in ${timer}s` : ''}${mode === 'video' ? '; "cancel" stops a live recording' : ''}`);
+      void shoot(mode);
+    },
+  },
+  {
+    name: 'mode',
+    usage: `<${CAPTURE_MODES.join('|')}>`,
+    help: 'what the shutter button captures',
+    choices: () => CAPTURE_MODES,
+    run: ([arg]) => {
+      if (!arg) return void log('out', `mode ${useBooth.getState().mode}`);
+      const mode = oneOf(arg, CAPTURE_MODES, 'capture mode');
+      if (!mode || boothBusy()) return;
+      useBooth.getState().set({ mode });
+      log('ok', `mode ${mode}`);
+    },
+  },
+  {
+    name: 'timer',
+    usage: `<${TIMERS.join('|')}>`,
+    help: 'self-timer before each capture, in seconds',
+    choices: () => TIMERS,
+    run: ([arg]) => {
+      if (!arg) return void log('out', `timer ${useBooth.getState().timer || 'off'}`);
+      const a = arg.toLowerCase().replace(/s$/, '');
+      const v = OFF.includes(a) ? 0 : Number(a);
+      if (!(TIMER_STEPS as readonly number[]).includes(v)) return void log('error', `usage: timer <${TIMERS.join('|')}>`);
+      if (boothBusy()) return;
+      useBooth.getState().set({ timer: v });
+      log('ok', v ? `timer ${v}s` : 'timer off');
+    },
+  },
+  {
+    name: 'sound',
+    usage: '[on|off]',
+    help: 'shutter click and countdown beeps',
+    choices: () => BOOL,
+    run: ([arg]) => {
+      const v = parseBool(arg, useBooth.getState().sound);
+      if (v === null) return void log('error', 'usage: sound [on|off]');
+      useBooth.getState().set({ sound: v });
+      log('ok', `sound ${v ? 'on' : 'off'}`);
+    },
+  },
+  {
+    name: 'polaroid',
+    usage: POLAROID_USAGE,
+    help: 'card colour and handwritten caption of Polaroids (no caption writes the date)',
+    choices: () => ['frame', 'caption'],
+    run: ([sub, value], rest) => {
+      const b = useBooth.getState();
+      const a = sub?.toLowerCase();
+      if (!a) {
+        const caption = b.polaroidCaption ? `"${b.polaroidCaption}"` : `the date (${captionDate()})`;
+        log('out', `frame ${b.polaroidFrame}, caption ${caption}. "shoot polaroid" takes one.`);
+      } else if (a === 'frame') {
+        const frame = oneOf(value, POLAROID_FRAMES, 'frame');
+        if (!frame) return;
+        b.set({ polaroidFrame: frame });
+        log('ok', `polaroid frame ${frame}`);
+      } else if (a === 'caption') {
+        const text = restOf(rest).replace(/^["']|["']$/g, '').trim().slice(0, CAPTION_MAX);
+        b.set({ polaroidCaption: text });
+        log('ok', text ? `polaroid caption "${text}"` : 'polaroid caption cleared: prints show the date');
+      } else log('error', `usage: polaroid ${POLAROID_USAGE}`);
+    },
+  },
+  {
+    name: 'saveall',
+    help: 'download every capture in the gallery (a .zip when there are several)',
+    run: async () => {
+      const n = useBooth.getState().shots.length;
+      if (!n) return void log('info', 'nothing to save yet: the gallery is empty');
+      await saveAllShots();
+      log('ok', n === 1 ? 'saved 1 capture' : `saved ${n} captures as a .zip`);
     },
   },
   {
@@ -430,6 +529,8 @@ const ALIASES: Record<string, string> = {
   cam: 'webcam',
   camera: 'webcam',
   save: 'export',
+  snap: 'shoot',
+  zip: 'saveall',
   analyse: 'analyze',
   colour: 'color',
   columns: 'cols',

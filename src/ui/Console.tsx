@@ -1,9 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { complete, runCommand } from '../console/commands';
 import { log, useApp, type ConsoleLine } from '../state/store';
+import { useUi } from '../state/ui';
+import { Icon } from './icons';
 
 const HEX = /#[0-9a-f]{6}\b/gi;
 const HISTORY_KEY = 'tbm-history';
+const MIN_HEIGHT = 140;
 
 function withSwatches(text: string): ReactNode {
   if (!text.includes('#')) return text;
@@ -33,18 +36,74 @@ function loadHistory(): string[] {
   }
 }
 
+/** The terminal drawer: the full log and the command line. Stays mounted while closed so the log keeps filling. */
 export function Console() {
   const lines = useApp((s) => s.lines);
+  const clearLog = useApp((s) => s.clearLog);
+  const open = useUi((s) => s.terminal);
+  const setUi = useUi((s) => s.set);
   const logRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  const [height, setHeight] = useState(260);
 
   useLayoutEffect(() => {
     const el = logRef.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [lines]);
+    if (el && open && stick.current) el.scrollTop = el.scrollHeight;
+  }, [lines, open]);
+
+  useEffect(() => {
+    if (!open) return;
+    stick.current = true;
+    const el = logRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+    focusCommandBar.current();
+  }, [open]);
 
   return (
-    <div className="console" data-testid="console">
+    <section className="terminal" hidden={!open} style={{ height }} aria-label="Terminal" data-testid="console">
+      <div
+        className="terminal-grip"
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="Resize the terminal"
+        onPointerDown={(e) => {
+          const startY = e.clientY;
+          const startH = height;
+          const max = Math.max(MIN_HEIGHT, window.innerHeight * 0.6);
+          const el = e.currentTarget;
+          el.setPointerCapture(e.pointerId);
+          const move = (ev: PointerEvent) => setHeight(Math.round(Math.min(max, Math.max(MIN_HEIGHT, startH + startY - ev.clientY))));
+          const up = () => {
+            el.removeEventListener('pointermove', move);
+            el.removeEventListener('pointerup', up);
+            el.removeEventListener('pointercancel', up);
+          };
+          el.addEventListener('pointermove', move);
+          el.addEventListener('pointerup', up);
+          el.addEventListener('pointercancel', up);
+        }}
+      />
+      <div className="terminal-head">
+        <span className="terminal-dots" aria-hidden="true">
+          <i />
+          <i />
+          <i />
+        </span>
+        <span className="terminal-title">
+          <Icon name="terminal" size={15} />
+          Terminal
+        </span>
+        <span className="terminal-sub">
+          type <code>help</code> for every command
+        </span>
+        <span className="spacer" />
+        <button className="icon-btn small" onClick={clearLog} title="Clear the log (Ctrl+L)" aria-label="Clear the log">
+          <Icon name="trash" size={15} />
+        </button>
+        <button className="icon-btn small" onClick={() => setUi({ terminal: false })} title="Close (`)" aria-label="Close the terminal">
+          <Icon name="down" size={16} />
+        </button>
+      </div>
       <div
         className="console-log"
         ref={logRef}
@@ -60,7 +119,7 @@ export function Console() {
         ))}
       </div>
       <CommandBar />
-    </div>
+    </section>
   );
 }
 
@@ -121,7 +180,7 @@ function CommandBar() {
       }}
     >
       <label htmlFor="cmd" className="prompt">
-        you@tbm:~$
+        you@raebooth:~$
       </label>
       <input
         id="cmd"
@@ -130,7 +189,7 @@ function CommandBar() {
         autoComplete="off"
         autoCapitalize="off"
         spellCheck={false}
-        placeholder='type a command, e.g. "style matrix" or "help"'
+        placeholder='Type a command, e.g. "style matrix", "shoot strip" or "help"'
         data-testid="command"
         onChange={(e) => {
           setValue(e.target.value);
@@ -149,15 +208,19 @@ function CommandBar() {
             setValue(r.line);
             if (r.candidates.length > 1) log('info', r.candidates.join('  '));
           } else if (e.key === 'Escape') {
-            setValue('');
-            e.currentTarget.blur();
+            e.preventDefault();
+            if (value) setValue('');
+            else {
+              e.currentTarget.blur();
+              useUi.getState().set({ terminal: false });
+            }
           } else if (e.key === 'l' && e.ctrlKey) {
             e.preventDefault();
             useApp.getState().clearLog();
           }
         }}
       />
-      <span className="hint">Tab ↹ · ↑↓</span>
+      <span className="hint">Tab completes · ↑↓ history</span>
     </form>
   );
 }

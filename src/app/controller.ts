@@ -180,7 +180,7 @@ class Controller {
       });
       reducedMotionQuery?.addEventListener('change', () => (this.dirty = true));
       const kind = this.renderer.kind === 'webgl2' ? 'WebGL2 + CRT shader' : 'Canvas 2D (WebGL2 unavailable)';
-      log('boot', 'TerminalBasedMedia v1.0 :: media -> terminal, rendered on your device');
+      log('boot', 'RaeBooth v1.0 :: media -> terminal, rendered on your device');
       log('ok', `renderer ${kind}`);
       log('ok', 'font JetBrains Mono loaded');
       log('info', 'drop a photo or video, open the webcam, or type "help"');

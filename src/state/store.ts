@@ -177,10 +177,20 @@ export interface ConsoleLine {
   text: string;
 }
 
+/** Progress of a recording from the live camera, which runs until stopped or the limit is reached. */
+export interface LiveCapture {
+  /** Seconds recorded so far. */
+  elapsed: number;
+  /** Maximum length in seconds. */
+  limit: number;
+}
+
 export interface ExportJob {
   label: string;
   /** 0..1, or -1 when indeterminate. */
   progress: number;
+  /** Set while recording the live camera (the preview stays usable). */
+  live?: LiveCapture;
   cancel?: () => void;
 }
 

@@ -1,7 +1,10 @@
-# TerminalBasedMedia
+# RaeBooth
 
 Turn pictures, videos and your webcam into living terminal art, right in the browser. Inspired by the "Peak
 engineering" reel, where a person on screen is redrawn in characters of code.
+
+It works like a photo booth: pick an effect, strike a pose and take photos, Polaroids, 4-shot strips, GIFs or clips.
+Keep them in the gallery, then download them one by one or all together as a `.zip`.
 
 Everything happens on your device: there is no server and nothing is uploaded. On-device vision models find people,
 faces and objects. The app uses them to suggest a style, keep faces sharp, restyle the background and label what it
@@ -22,10 +25,37 @@ Then open <http://localhost:5173> and:
 - press **W** for the webcam;
 - or click **Try the sample**.
 
+Then choose an effect from the live previews under the picture and press the round shutter button (or **Enter**).
+
 The first `npm run dev` downloads the vision models (about 23 MB) into `public/models`. In Windows PowerShell, use
 `npm.cmd` if `npm` is blocked by the execution policy.
 
 ## Features
+
+### Photo booth
+
+| Mode | What you get |
+| --- | --- |
+| Photo | A PNG of the frame, at the size set in the Export tab |
+| Polaroid | A square instant print with a handwritten caption, as a 1200 × 1460 PNG |
+| Strip | Four pictures taken one after another, made into a classic vertical booth strip with a caption and the date |
+| GIF | An animated GIF of 3, 5 or 10 seconds (up to 20 in the Export tab) |
+| Video | An MP4 or WebM clip with the Export tab's settings. From the webcam it records until you press the shutter again (up to 2 minutes). |
+
+- **Shutter:** the round button or **Enter**. With nothing open it starts the camera. During a countdown or a strip it
+  cancels, and during a recording it stops and keeps the clip.
+- **Self-timer:** off, 3, 5 or 10 seconds (**T**), with a countdown, a flash and a shutter sound you can mute. With the
+  webcam, a strip counts down again between pictures so you can change your pose.
+- **Polaroid:** a square guide shows what the print will show. The **Caption** button next to the timer sets the
+  handwritten caption (today's date when left empty) and the card: white, cream, black or the theme colour. The print
+  slides out of the booth and develops; click it to open it, or it tucks itself into the gallery.
+- **Effects:** the bar under the picture shows every style as a live preview. Click one or press **1** to **8**.
+- **Gallery:** captures collect on the left, newest first. Open one to see it large, go through them with **←** and
+  **→**, then download, share (where the browser can share files), copy or delete it (**Del**).
+- **Save all** downloads the whole gallery as one `.zip` file. The gallery is kept only while the tab is open, and the
+  browser asks before you close it with captures you have not saved.
+- **Settings** are in the panel on the right (**I**), in six tabs: Effect, Adjust, Colour, Motion, AI and Export. On
+  small screens the panel opens as a sheet over the booth.
 
 ### Inputs
 
@@ -80,7 +110,7 @@ style.
 
 Flashes are limited to 3 per second. When the system asks for reduced motion, flicker and glitches are turned off.
 
-### Exports (Export tab or **E**)
+### Exports (Export button or **E**)
 
 | Format | Details |
 | --- | --- |
@@ -97,8 +127,8 @@ Make the terminal at least as large as the size the app reports, and press Ctrl+
 
 ### Console
 
-The console under the picture is a working command line: **Tab** completes, **↑/↓** go through history, and `help`
-lists every command. Press **/** to jump to it.
+The **Terminal** drawer (in the top bar, or **`**) holds the log and a working command line: **Tab** completes,
+**↑/↓** go through history, and `help` lists every command. Press **/** to type a command straight away.
 
 ```text
 style matrix
@@ -109,6 +139,8 @@ bg rain
 text "PEAK ENGINEERING"
 reveal decode 2
 aspect 9:16
+timer 5
+shoot strip
 export video
 share
 ```
@@ -118,6 +150,7 @@ share
 
 | Group | Commands |
 | --- | --- |
+| Booth | `shoot [photo\|polaroid\|strip\|gif\|video]` (or `snap`), `mode <photo\|polaroid\|strip\|gif\|video>`, `timer <off\|3\|5\|10>`, `sound`, `polaroid [frame <white\|cream\|black\|theme> \| caption [text]]`, `saveall` (or `zip`) |
 | Media | `open`, `sample`, `webcam [n]`, `close`, `play`, `pause`, `replay`, `seek <s>`, `trim <start> <end>`, `loop`, `mute` |
 | Look | `style`, `cols`, `ramp`, `theme`, `color #rrggbb`, `crt [on\|off\|0-1]`, `invert`, `mirror`, `tint`, `fit`, `aspect`, `compare` |
 | AI | `ai`, `autostyle`, `bg <keep\|dim\|blank\|rain\|code\|style>`, `faces`, `hud`, `hd`, `analyze` |
@@ -134,20 +167,22 @@ On/off commands accept `on` or `off`, or toggle when given nothing.
 
 | Key | Action | Key | Action |
 | --- | --- | --- | --- |
-| Space | Play / pause | C | Before/after slider |
-| 1 to 8 | Style | R | Replay effects |
-| [ and ] | Fewer / more columns | O | Open a file |
-| , and . | Step one frame | W | Webcam |
+| Enter | Shutter | T | Self-timer |
+| Esc | Cancel the countdown, stop a recording, close the terminal | Space | Freeze the camera, or play / pause |
+| 1 to 8 | Effect | C | Before/after slider |
+| [ and ] | Fewer / more columns | R | Replay reveal and caption |
+| , and . | Step one frame | O | Open a file |
+| W | Webcam | I | Show or hide the settings |
 | E | Export tab | P | Save a PNG |
 | M | Mute | L | Loop |
-| F | Full screen | / | Command line |
-| ? | Help | | |
+| F | Full screen | `` ` `` | Open or close the terminal |
+| / | Type a command | ? | Help |
 
 ### Presets and share links
 
 - Built-in presets: **reel**, **matrix**, **retro**, **hd**, **neon** and **blueprint**. You can also save your own;
   they are stored in this browser.
-- **Copy link** (Style tab) or the `share` command copies a link holding the current look. Opening it applies the look
+- **Copy link** (Effect tab) or the `share` command copies a link holding the current look. Opening it applies the look
   and turns auto style off, so the next import keeps it.
 - The look lives in the part of the URL after `#`, which browsers never send to a server.
 - Links carry only the look, never media.
@@ -191,6 +226,7 @@ instead. They cover:
 - the sample, commands, picture and video import with the AI models;
 - every export format;
 - share links;
+- the photo booth: a photo, a strip, a Polaroid with its caption and card, the lightbox and the `.zip` download;
 - the webcam.
 
 Vite allows only one dev server per project, so the tests reuse a running `npm run dev`. If it is not on port 5173, set
@@ -208,11 +244,12 @@ $env:PW_PORT = '4173'; npm.cmd run e2e
 src/
   engine/   framework-free pipeline: sampling, styles, effects, WebGL2/Canvas 2D renderer,
             AI worker and scene analysis, text/ANSI/player/GIF encoders
-  app/      controller (media and render loop), exporters, audio
+  app/      controller (media and render loop), photo booth (capture, strip, Polaroid, zip, effect
+            previews, sounds), exporters, audio
   sources/  picture, video and webcam sources
   console/  command parser and commands
-  state/    validated settings store, presets, share links
-  ui/       React components and panels
+  state/    validated settings store, booth and layout state, presets, share links
+  ui/       React components: booth bar, effect strip, gallery, lightbox, settings panels
 e2e/        Playwright tests
 scripts/    model download and icon generation
 ```

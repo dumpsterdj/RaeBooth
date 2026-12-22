@@ -1,9 +1,11 @@
 import { controller } from '../../app/controller';
 import type { ModelStatus, VisionModel } from '../../engine/ai/vision';
+import { STYLES } from '../../engine/styles';
 import { toHex } from '../../engine/themes';
 import { BG_MODES, STYLE_IDS, type BgMode } from '../../engine/types';
 import { log, useApp, useSettings } from '../../state/store';
 import { Hint, Section, Segmented, Select, Toggle, pct } from '../controls';
+import { Icon } from '../icons';
 import { useSettingsState } from './useSettingsState';
 
 const MODEL_LABEL: Record<VisionModel, string> = {
@@ -13,19 +15,19 @@ const MODEL_LABEL: Record<VisionModel, string> = {
 };
 
 const STATUS_LABEL: Record<ModelStatus, string> = {
-  off: 'idle',
-  loading: 'loading…',
-  ready: 'ready',
-  error: 'failed',
+  off: 'Idle',
+  loading: 'Loading…',
+  ready: 'Ready',
+  error: 'Failed',
 };
 
 const BG_LABEL: Record<BgMode, string> = {
-  keep: 'keep',
-  dim: 'dim',
-  blank: 'remove',
-  rain: 'rain',
-  code: 'code',
-  style: 'other style',
+  keep: 'Keep',
+  dim: 'Dim',
+  blank: 'Remove',
+  rain: 'Rain',
+  code: 'Code',
+  style: 'Other effect',
 };
 
 function Meter({ label, value }: { label: string; value: number }) {
@@ -45,7 +47,7 @@ function AnalysisCard() {
   const analysis = useApp((s) => s.analysis);
   const media = useApp((s) => s.media);
   const style = useSettings((s) => s.settings.style);
-  if (!media) return <Hint>Open something to see what the app finds in it.</Hint>;
+  if (!media) return <Hint>Start the camera or open a picture to see what the app finds in it.</Hint>;
   if (!analysis) return <Hint>Analysing…</Hint>;
   const { stats, rec } = analysis;
   return (
@@ -62,24 +64,28 @@ function AnalysisCard() {
           ))}
         </div>
       )}
-      <div style={{ color: 'var(--dim)' }}>
-        faces: <span style={{ color: 'var(--text)' }}>{stats.faces}</span>
-        {stats.lineArt && <> · line art</>}
-      </div>
-      <div style={{ color: 'var(--dim)' }}>
-        objects:{' '}
-        <span style={{ color: 'var(--text)' }}>
+      <dl className="facts">
+        <dt>Faces</dt>
+        <dd>
+          {stats.faces}
+          {stats.lineArt && ' · line art'}
+        </dd>
+        <dt>Objects</dt>
+        <dd>
           {stats.objects.length
             ? stats.objects
                 .slice(0, 6)
                 .map((o) => `${o.label} ${pct(o.score)}`)
                 .join(', ')
             : 'none found'}
-        </span>
-      </div>
+        </dd>
+      </dl>
       <div className="rec">
-        Suggested: <b>{rec.style}</b>
-        <div style={{ color: 'var(--dim)', margin: '2px 0 6px' }}>{rec.reason}</div>
+        <div className="rec-head">
+          <Icon name="sparkle" size={15} />
+          Suggested effect: <b>{STYLES[rec.style].label}</b>
+        </div>
+        <p>{rec.reason}</p>
         <button
           className="btn small"
           disabled={style === rec.style}
@@ -88,7 +94,14 @@ function AnalysisCard() {
             log('ok', `style ${rec.style}`);
           }}
         >
-          {style === rec.style ? 'In use' : `Use ${rec.style}`}
+          {style === rec.style ? (
+            <>
+              <Icon name="check" size={14} />
+              In use
+            </>
+          ) : (
+            `Use ${STYLES[rec.style].label}`
+          )}
         </button>
       </div>
     </div>
@@ -102,37 +115,44 @@ export function AiPanel() {
   const off = !s.ai.enabled;
   return (
     <>
-      <Section title="On-device vision">
-        <Toggle label="Understand the media (AI)" checked={s.ai.enabled} onChange={(v) => update({ ai: { enabled: v } })} testId="ai-toggle" />
-        <Hint>MediaPipe models run in this tab with WebGL/WASM. Your photos and videos are never uploaded.</Hint>
-        <div className="model-list">
+      <Section title="On-device vision" id="vision">
+        <Toggle
+          label="Understand the picture"
+          description="MediaPipe models run in this tab. Your photos and videos are never uploaded."
+          checked={s.ai.enabled}
+          onChange={(v) => update({ ai: { enabled: v } })}
+          testId="ai-toggle"
+        />
+        <ul className="model-list">
           {(Object.keys(MODEL_LABEL) as VisionModel[]).map((m) => (
-            <div key={m} className="model">
+            <li key={m} className="model">
               <span>{MODEL_LABEL[m]}</span>
-              <span className={`state-${models[m]}`}>{STATUS_LABEL[models[m]]}</span>
-            </div>
+              <span className={`model-state state-${models[m]}`}>{STATUS_LABEL[models[m]]}</span>
+            </li>
           ))}
-        </div>
-        <Toggle label="Pick a style automatically" checked={s.ai.autoStyle} onChange={(v) => update({ ai: { autoStyle: v } })} />
-        <Toggle label="HD segmentation (slower)" checked={s.ai.hd} disabled={off} onChange={(v) => update({ ai: { hd: v } })} />
+        </ul>
+        <Toggle label="Pick an effect automatically" description="Choose the best effect when you open something new" checked={s.ai.autoStyle} onChange={(v) => update({ ai: { autoStyle: v } })} />
+        <Toggle label="HD segmentation" description="Sharper cut-outs, but slower" checked={s.ai.hd} disabled={off} onChange={(v) => update({ ai: { hd: v } })} />
       </Section>
 
-      <Section title="Subject and background">
+      <Section title="Subject and background" id="background">
         <Segmented label="Background" value={s.ai.bg} options={BG_MODES} labels={BG_LABEL} disabled={off} onChange={(v) => update({ ai: { bg: v } })} testId="bg" />
         {s.ai.bg === 'style' && (
-          <Select label="Background style" value={s.ai.bgStyle} options={STYLE_IDS} disabled={off} onChange={(v) => update({ ai: { bgStyle: v } })} />
+          <Select label="Background effect" value={s.ai.bgStyle} options={STYLE_IDS} labels={(v) => STYLES[v].label} disabled={off} onChange={(v) => update({ ai: { bgStyle: v } })} />
         )}
-        <Hint>Cuts people out of the background, then dims it, removes it, or fills it with rain, code or another style.</Hint>
-        <Toggle label="Sharpen faces" checked={s.ai.faceBoost} disabled={off} onChange={(v) => update({ ai: { faceBoost: v } })} />
-        <Toggle label="Object labels (HUD)" checked={s.ai.hud} disabled={off} onChange={(v) => update({ ai: { hud: v } })} testId="hud" />
+        <Hint>Cuts people out of the background, then dims it, removes it, or fills it with rain, code or another effect.</Hint>
+        <Toggle label="Sharpen faces" description="Extra detail where faces are found" checked={s.ai.faceBoost} disabled={off} onChange={(v) => update({ ai: { faceBoost: v } })} />
+        <Toggle label="Object labels" description="Draw a HUD around the things it recognises" checked={s.ai.hud} disabled={off} onChange={(v) => update({ ai: { hud: v } })} testId="hud" />
       </Section>
 
       <Section
         title="Scene analysis"
+        id="analysis"
         aside={
           media ? (
-            <button className="btn small ghost" style={{ float: 'right', marginTop: -5 }} onClick={() => void controller.analyze(false)} data-testid="reanalyze">
-              ↻ re-scan
+            <button className="btn small ghost" onClick={() => void controller.analyze(false)} data-testid="reanalyze" title="Analyse the current frame again">
+              <Icon name="replay" size={14} />
+              Re-scan
             </button>
           ) : null
         }

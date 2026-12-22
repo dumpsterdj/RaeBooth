@@ -12,7 +12,7 @@ import { createCanvas, get2d } from '../engine/sampler';
 import { themeColors } from '../engine/themes';
 import type { Settings } from '../engine/types';
 import type { LoadedMedia, VideoMedia } from '../sources/media';
-import { log, useApp, useExportOptions, useSettings, type ExportOptions } from '../state/store';
+import { log, useApp, useExportOptions, useSettings, type ExportOptions, type LiveCapture } from '../state/store';
 import { controller, fmtTime, type CurrentSource } from './controller';
 
 export type ExportKind = 'png' | 'txt' | 'html' | 'ans' | 'video' | 'gif' | 'player';
@@ -38,7 +38,10 @@ interface JobControl {
   onCancel: (() => void) | null;
 }
 
-function fmtBytes(n: number): string {
+/** Receives a finished export; `download` saves it, the photo booth keeps it in its gallery instead. */
+export type FileSink = (blob: Blob, filename: string) => void;
+
+export function fmtBytes(n: number): string {
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
   return `${(n / 1024 / 1024).toFixed(1)} MB`;
 }
@@ -65,7 +68,7 @@ function baseName(): string {
   return `${stem}-${style}`;
 }
 
-function canvasToBlob(canvas: HTMLCanvasElement | OffscreenCanvas, type: string): Promise<Blob> {
+export function canvasToBlob(canvas: HTMLCanvasElement | OffscreenCanvas, type: string): Promise<Blob> {
   if ('convertToBlob' in canvas) return canvas.convertToBlob({ type });
   return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('encoding failed'))), type));
 }
@@ -181,11 +184,12 @@ function animatedOver(s: Settings, seconds: number): boolean {
 
 // ───────────────────────── job handling ─────────────────────────
 
-function setJob(label: string, progress: number, ctl: JobControl): void {
+function setJob(label: string, progress: number, ctl: JobControl, live?: LiveCapture): void {
   useApp.getState().set({
     job: {
       label,
       progress,
+      live,
       cancel: () => {
         ctl.cancelled = true;
         ctl.onCancel?.();
@@ -225,22 +229,32 @@ const tick = () => new Promise<void>((r) => setTimeout(r, 0));
 
 // ───────────────────────── still exports ─────────────────────────
 
-export async function exportPng(): Promise<void> {
+/**
+ * Redraws the frame currently on screen at export quality (long side in pixels) and hands the canvas to `use`.
+ * The frame is taken synchronously, so the result matches the moment of the call. Returns null when nothing is shown.
+ */
+export async function withFrame<T>(long: number, use: (canvas: HTMLCanvasElement | OffscreenCanvas) => T | Promise<T>): Promise<T | null> {
   const grid = controller.grid;
   const src = controller.currentSource();
-  if (!grid || !src) return void log('warn', 'nothing to export yet');
+  if (!grid || !src) return null;
   const s = useSettings.getState().settings;
-  const size = frameSize(src, s, useExportOptions.getState().options.pngLong);
+  const size = frameSize(src, s, long);
   const r = createRenderer({ offscreen: true, preserve: true });
   try {
     r.resize(size.width, size.height);
     const still = controller.media?.kind === 'image';
     const source = gridUsesSource(grid) ? sourceImage(src, size, s, still) : null;
     r.render(grid, { theme: themeColors(s), crt: s.crt, time: controller.effectTime(), source, split: -1 });
-    download(await canvasToBlob(r.canvas, 'image/png'), `${baseName()}.png`);
+    return await use(r.canvas);
   } finally {
     r.dispose();
   }
+}
+
+export async function exportPng(): Promise<void> {
+  const blob = await withFrame(useExportOptions.getState().options.pngLong, (c) => canvasToBlob(c, 'image/png'));
+  if (!blob) return void log('warn', 'nothing to export yet');
+  download(blob, `${baseName()}.png`);
 }
 
 export function frameText(kind: 'txt' | 'html' | 'ans', grid: Grid | null = controller.grid): string | null {
@@ -248,7 +262,7 @@ export function frameText(kind: 'txt' | 'html' | 'ans', grid: Grid | null = cont
   const s = useSettings.getState().settings;
   const theme = themeColors(s);
   if (kind === 'txt') return gridToText(grid);
-  if (kind === 'html') return gridToHtml(grid, theme, `${baseName()} | TerminalBasedMedia`);
+  if (kind === 'html') return gridToHtml(grid, theme, `${baseName()} | RaeBooth`);
   return gridToAnsi(grid, theme, useExportOptions.getState().options.ansi);
 }
 
@@ -272,15 +286,15 @@ export async function copyText(): Promise<void> {
 
 // ───────────────────────── video ─────────────────────────
 
-export function exportVideo(): Promise<void> {
+export function exportVideo(out: FileSink = download): Promise<void> {
   const m = controller.media;
-  if (m?.kind === 'webcam') return runJob('webcam recording', (ctl) => recordWebcam(ctl));
+  if (m?.kind === 'webcam') return runJob('webcam recording', (ctl) => recordWebcam(ctl, out));
   return runJob('video export', async (ctl) => {
     const release = controller.hold();
     controller.pause();
     try {
-      if (m?.kind === 'video') await convertVideo(m, ctl);
-      else await imageClip(ctl);
+      if (m?.kind === 'video') await convertVideo(m, ctl, out);
+      else await imageClip(ctl, out);
     } finally {
       release();
     }
@@ -295,7 +309,7 @@ async function pickVideoCodec(format: ExportOptions['videoFormat'], size: Size) 
   return codec;
 }
 
-async function convertVideo(m: VideoMedia, ctl: JobControl): Promise<void> {
+async function convertVideo(m: VideoMedia, ctl: JobControl, out: FileSink): Promise<void> {
   const mb = await import('mediabunny');
   const s = useSettings.getState().settings;
   const o = useExportOptions.getState().options;
@@ -347,14 +361,14 @@ async function convertVideo(m: VideoMedia, ctl: JobControl): Promise<void> {
     if (ctl.cancelled) return;
     const buf = (output.target as InstanceType<typeof mb.BufferTarget>).buffer;
     if (!buf) throw new Error('no output was produced');
-    download(new Blob([buf], { type: o.videoFormat === 'mp4' ? 'video/mp4' : 'video/webm' }), `${baseName()}.${o.videoFormat}`);
+    out(new Blob([buf], { type: o.videoFormat === 'mp4' ? 'video/mp4' : 'video/webm' }), `${baseName()}.${o.videoFormat}`);
   } finally {
     input.dispose();
     frames.dispose();
   }
 }
 
-async function imageClip(ctl: JobControl): Promise<void> {
+async function imageClip(ctl: JobControl, out: FileSink): Promise<void> {
   const mb = await import('mediabunny');
   const s = useSettings.getState().settings;
   const o = useExportOptions.getState().options;
@@ -385,7 +399,7 @@ async function imageClip(ctl: JobControl): Promise<void> {
     await output.finalize();
     const buf = (output.target as InstanceType<typeof mb.BufferTarget>).buffer;
     if (!buf) throw new Error('no output was produced');
-    download(new Blob([buf], { type: o.videoFormat === 'mp4' ? 'video/mp4' : 'video/webm' }), `${baseName()}.${o.videoFormat}`);
+    out(new Blob([buf], { type: o.videoFormat === 'mp4' ? 'video/mp4' : 'video/webm' }), `${baseName()}.${o.videoFormat}`);
   } catch (err) {
     if (output.state !== 'finalized' && output.state !== 'canceled') await output.cancel().catch(() => undefined);
     throw err;
@@ -396,7 +410,7 @@ async function imageClip(ctl: JobControl): Promise<void> {
 
 const RECORDER_TYPES = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
 
-async function recordWebcam(ctl: JobControl): Promise<void> {
+async function recordWebcam(ctl: JobControl, out: FileSink): Promise<void> {
   const canvas = controller.canvas;
   const media = controller.media;
   if (!(canvas instanceof HTMLCanvasElement) || typeof canvas.captureStream !== 'function' || typeof MediaRecorder === 'undefined') {
@@ -420,9 +434,10 @@ async function recordWebcam(ctl: JobControl): Promise<void> {
   const t0 = performance.now();
   rec.start(1000);
   log('info', `recording the webcam (max ${MAX / 60} min); press Stop to save${controller.liveMic ? ', with microphone audio' : ''}`);
+  setJob(`recording ${fmtTime(0)} (Stop saves)`, 0, ctl, { elapsed: 0, limit: MAX });
   const timer = setInterval(() => {
     const el = (performance.now() - t0) / 1000;
-    setJob(`recording ${fmtTime(el)} (Stop saves)`, el / MAX, ctl);
+    setJob(`recording ${fmtTime(el)} (Stop saves)`, el / MAX, ctl, { elapsed: el, limit: MAX });
     if (el >= MAX || controller.media !== media) stop();
   }, 250);
   try {
@@ -434,7 +449,7 @@ async function recordWebcam(ctl: JobControl): Promise<void> {
   ctl.cancelled = false;
   const type = rec.mimeType || mime || 'video/webm';
   if (!chunks.length) throw new Error('nothing was recorded');
-  download(new Blob(chunks, { type: type.split(';')[0] }), `${baseName()}.${type.includes('mp4') ? 'mp4' : 'webm'}`);
+  out(new Blob(chunks, { type: type.split(';')[0] }), `${baseName()}.${type.includes('mp4') ? 'mp4' : 'webm'}`);
 }
 
 // ───────────────────────── frame sources for GIF / player ─────────────────────────
@@ -499,6 +514,7 @@ function eachLiveFrame(fps: number, maxSeconds: number, ctl: JobControl, label: 
       resolve(count);
     };
     ctl.onCancel = done;
+    setJob(`${label} ${fmtTime(0)} (Stop saves)`, 0, ctl, { elapsed: 0, limit: maxSeconds });
     const off = controller.onFrame(({ canvas, now }) => {
       if (t0 < 0) t0 = now;
       const el = (now - t0) / 1000;
@@ -509,7 +525,7 @@ function eachLiveFrame(fps: number, maxSeconds: number, ctl: JobControl, label: 
       if (!src) return done();
       cb({ canvas, src, t: el });
       count++;
-      setJob(`${label} ${fmtTime(el)} (Stop saves)`, el / maxSeconds, ctl);
+      setJob(`${label} ${fmtTime(el)} (Stop saves)`, el / maxSeconds, ctl, { elapsed: el, limit: maxSeconds });
     });
   });
 }
@@ -561,7 +577,7 @@ class GifWriter {
   }
 }
 
-export function exportGif(): Promise<void> {
+export function exportGif(out: FileSink = download): Promise<void> {
   return runJob('GIF export', async (ctl) => {
     const m = controller.media as LoadedMedia;
     const s = useSettings.getState().settings;
@@ -603,7 +619,7 @@ export function exportGif(): Promise<void> {
       if (!gif.frames) throw new Error('no frames were captured');
       setJob('finishing GIF', -1, ctl);
       const bytes = await gif.finish();
-      download(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'image/gif' }), `${baseName()}.gif`);
+      out(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'image/gif' }), `${baseName()}.gif`);
     } finally {
       gif.terminate();
     }

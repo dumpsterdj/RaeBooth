@@ -1,22 +1,35 @@
 import { useEffect, useRef } from 'react';
 import { COMMANDS } from '../console/commands';
 import { useApp } from '../state/store';
+import { Icon } from './icons';
 
 export const SHORTCUTS: [string, string][] = [
-  ['Space', 'play / pause (freeze the webcam)'],
-  ['1 – 8', 'switch style'],
-  ['[  ]', 'fewer / more columns'],
-  [',  .', 'previous / next frame'],
-  ['C', 'before / after compare slider'],
+  ['Enter', 'press the shutter'],
+  ['T', 'self-timer: off, 3, 5 or 10 seconds'],
+  ['Esc', 'cancel the countdown, stop a recording, close panels'],
+  ['Space', 'freeze the camera / play and pause video'],
+  ['1 – 8', 'switch effect'],
+  ['[  ]', 'bigger / smaller characters'],
+  ['C', 'before / after slider'],
   ['R', 'replay reveal and caption'],
-  ['O', 'open a file'],
-  ['W', 'webcam'],
-  ['E', 'export panel'],
-  ['P', 'save PNG of this frame'],
+  ['W', 'start the camera'],
+  ['O', 'open a photo or video'],
+  ['I', 'show or hide the settings'],
+  ['E', 'export options'],
+  ['P', 'save a PNG of this frame'],
+  [',  .', 'previous / next video frame'],
   ['M / L', 'mute / loop video'],
-  ['F', 'fullscreen preview'],
-  ['/', 'focus the command line'],
+  ['F', 'full screen'],
+  ['`', 'open or close the terminal'],
+  ['/', 'type a command'],
   ['?', 'this help'],
+];
+
+const STEPS: [string, string][] = [
+  ['Pick a source', 'Start the camera, upload a photo or video, drop or paste a file, or try the sample.'],
+  ['Choose an effect', 'Tap a live preview at the bottom. Fine-tune detail, light and colour in the settings on the right.'],
+  ['Strike a pose', 'Choose Photo, Polaroid, Strip, GIF or Video, then press the shutter. The self-timer counts down first.'],
+  ['Keep the best', 'Captures collect in the gallery on the left. Open one to download, share or copy it, or save them all as a .zip.'],
 ];
 
 export function HelpDialog() {
@@ -26,12 +39,16 @@ export function HelpDialog() {
 
   useEffect(() => {
     if (!open) return;
+    const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     ref.current?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') set({ helpOpen: false });
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      before?.focus();
+    };
   }, [open, set]);
 
   if (!open) return null;
@@ -40,51 +57,58 @@ export function HelpDialog() {
       <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="help-title" tabIndex={-1} ref={ref} onClick={(e) => e.stopPropagation()}>
         <div className="dialog-head">
           <div>
-            <h2 id="help-title">TerminalBasedMedia</h2>
-            <p>Turns photos, videos and your webcam into terminal-style art. Everything runs in your browser; nothing is uploaded.</p>
+            <h2 id="help-title">How the booth works</h2>
+            <p>RaeBooth redraws photos, videos and your camera as living terminal characters. Everything runs in your browser; nothing is uploaded.</p>
           </div>
-          <button className="btn small icon" onClick={() => set({ helpOpen: false })} aria-label="Close help">
-            ✕
+          <button className="icon-btn" onClick={() => set({ helpOpen: false })} aria-label="Close help" title="Close (Esc)">
+            <Icon name="close" />
           </button>
         </div>
 
-        <h3>How it works</h3>
-        <p>
-          1. Drop, paste or open media (or start the webcam). 2. The app scans it: light, contrast, colour, detail, people, faces and objects. 3. It
-          picks a fitting style and redraws every frame as characters. 4. Tweak it on the right, then export as PNG, text, HTML, ANSI, video, GIF or a
-          script that plays in a real terminal.
-        </p>
+        <ol className="steps">
+          {STEPS.map(([title, text], i) => (
+            <li key={title}>
+              <span className="step-num">{i + 1}</span>
+              <div>
+                <b>{title}</b>
+                <p>{text}</p>
+              </div>
+            </li>
+          ))}
+        </ol>
 
         <h3>Keyboard</h3>
-        <table>
-          <tbody>
-            {SHORTCUTS.map(([k, d]) => (
-              <tr key={k}>
-                <td>
-                  <kbd>{k}</kbd>
-                </td>
-                <td>{d}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <div className="keys">
+          {SHORTCUTS.map(([k, d]) => (
+            <div key={k} className="key-row">
+              <kbd>{k}</kbd>
+              <span>{d}</span>
+            </div>
+          ))}
+        </div>
 
-        <h3>Console commands</h3>
-        <table>
-          <tbody>
-            {COMMANDS.map((c) => (
-              <tr key={c.name}>
-                <td>
-                  <code>
-                    {c.name}
-                    {c.usage ? ` ${c.usage}` : ''}
-                  </code>
-                </td>
-                <td>{c.help}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <details className="commands">
+          <summary>
+            <Icon name="terminal" size={16} />
+            Terminal commands
+            <span className="muted">open the terminal with ` and type them</span>
+          </summary>
+          <table>
+            <tbody>
+              {COMMANDS.map((c) => (
+                <tr key={c.name}>
+                  <td>
+                    <code>
+                      {c.name}
+                      {c.usage ? ` ${c.usage}` : ''}
+                    </code>
+                  </td>
+                  <td>{c.help}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </details>
       </div>
     </div>
   );

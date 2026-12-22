@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { statSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { expect, test as base, type Page } from '@playwright/test';
 
 // Every test fails on uncaught exceptions or console errors in the page or its workers.
@@ -26,9 +26,12 @@ test.beforeEach(async ({ page }) => {
 const out = (page: Page) => page.getByTestId('console');
 const errorLines = (page: Page) => page.locator('[data-testid="console"] .line.error');
 
+/** Runs a console command, opening the terminal drawer first if needed. */
 async function command(page: Page, line: string): Promise<void> {
-  await page.getByTestId('command').fill(line);
-  await page.getByTestId('command').press('Enter');
+  const input = page.getByTestId('command');
+  if (!(await input.isVisible())) await page.getByTestId('terminal-toggle').click();
+  await input.fill(line);
+  await input.press('Enter');
 }
 
 /** Wait until the import scan (including the on-device models) has finished. */
@@ -187,6 +190,62 @@ test('shares the current look through a link', async ({ page, context }) => {
     await expect(matrixCard).toHaveAttribute('aria-pressed', 'true');
     expect(new URL(page.url()).hash).toBe('');
   }
+});
+
+test('photo booth: shoots a photo, a strip and a Polaroid, then saves the gallery', async ({ page }) => {
+  await page.getByTestId('empty-sample').click();
+  await command(page, 'stats on');
+  await expect(page.getByTestId('stats')).toContainText(/\d+ fps · [\d.]+ ms · \d+x\d+/);
+  await command(page, 'timer off');
+  await expect(page.getByTestId('timer')).toContainText('Off');
+
+  await page.getByTestId('shutter').click();
+  await expect(out(page)).toContainText('photo captured:');
+  await command(page, 'shoot strip');
+  await expect(page.locator('[data-mode="strip"]')).toHaveAttribute('aria-checked', 'true');
+  await expect(out(page)).toContainText('strip captured:', { timeout: 30_000 });
+  const shots = page.getByTestId('shot');
+  await expect(shots).toHaveCount(2);
+
+  // Newest first: the strip opens in the lightbox and downloads as a PNG.
+  await shots.first().getByRole('button', { name: /^View Strip/ }).click();
+  const one = page.waitForEvent('download');
+  await page.getByTestId('shot-save').click();
+  expect((await one).suggestedFilename()).toMatch(/-strip\.png$/);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('shot-save')).toBeHidden();
+
+  // Polaroid: caption and card from the popover, then the print ejects over the booth and opens.
+  await page.locator('[data-mode="polaroid"]').click();
+  await page.getByTestId('polaroid-tool').click();
+  await page.getByTestId('polaroid-caption').fill('Hello booth');
+  await page.locator('[data-frame="cream"]').click();
+  await expect(page.locator('[data-frame="cream"]')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTestId('polaroid-caption').press('Enter');
+  await expect(page.getByTestId('polaroid-pop')).toBeHidden();
+  await command(page, 'polaroid');
+  await expect(out(page)).toContainText('frame cream, caption "Hello booth"');
+  await page.getByTestId('shutter').click();
+  await expect(out(page)).toContainText('polaroid captured:');
+  await expect(shots).toHaveCount(3);
+  await page.getByTestId('print-out').click();
+  const print = page.waitForEvent('download');
+  await page.getByTestId('shot-save').click();
+  expect((await print).suggestedFilename()).toMatch(/-polaroid\.png$/);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('print-out')).toBeHidden();
+
+  const all = page.waitForEvent('download');
+  await page.getByTestId('save-all').click();
+  const zip = await all;
+  expect(zip.suggestedFilename()).toMatch(/^raebooth-gallery-\d{8}-\d{6}\.zip$/);
+  const path = test.info().outputPath(zip.suggestedFilename());
+  await zip.saveAs(path);
+  const bytes = readFileSync(path);
+  expect(bytes.subarray(0, 4).toString('latin1')).toBe('PK\x03\x04');
+  expect(bytes.includes('-strip.png')).toBe(true);
+  expect(bytes.includes('-polaroid.png')).toBe(true);
+  await expect(errorLines(page)).toHaveCount(0);
 });
 
 test('renders the webcam live', async ({ page }) => {

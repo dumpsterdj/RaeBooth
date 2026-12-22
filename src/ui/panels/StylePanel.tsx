@@ -1,10 +1,13 @@
 import { useState } from 'react';
 import { STYLE_INFO } from '../../console/commands';
 import { STYLES } from '../../engine/styles';
-import { BINARY_MODES, BLOCK_MODES, COLS_MAX, COLS_MIN, DITHERS, RAMP_PRESETS, STYLE_IDS, type StyleId } from '../../engine/types';
+import { cssColor, themeColors } from '../../engine/themes';
+import { BINARY_MODES, BLOCK_MODES, COLS_MAX, COLS_MIN, DEFAULT_SETTINGS as D, DITHERS, RAMP_PRESETS, type StyleId } from '../../engine/types';
 import { BUILTIN_PRESETS, log, useApp, useSettings } from '../../state/store';
 import { copyShareLink } from '../../state/share';
+import { toast } from '../../state/ui';
 import { Hint, Section, Segmented, Select, Slider, Toggle, fixed, pct } from '../controls';
+import { Icon } from '../icons';
 import { useSettingsState } from './useSettingsState';
 
 const GLYPHS: Record<StyleId, string> = {
@@ -18,6 +21,8 @@ const GLYPHS: Record<StyleId, string> = {
   edges: '/|\\-_|/\\',
 };
 
+const LOOK_LABEL: Record<string, string> = { reel: 'Reel', matrix: 'Matrix', retro: 'Retro', hd: 'HD', neon: 'Neon', blueprint: 'Blueprint' };
+const COLOURFUL: readonly StyleId[] = ['color', 'blocks'];
 const TINTABLE: readonly StyleId[] = ['matrix', 'code', 'binary', 'braille', 'edges'];
 const CUSTOM = 'custom';
 
@@ -33,11 +38,14 @@ function RampInput({ ramp, onChange }: { ramp: string; onChange: (ramp: string) 
     setDraft(ramp);
   }
   return (
-    <div className="field" style={{ gridTemplateColumns: '96px minmax(0, 1fr)' }}>
-      <label htmlFor="ramp">Dark → light</label>
+    <div className="field">
+      <label htmlFor="ramp" className="label">
+        Characters, dark → light
+      </label>
       <input
         id="ramp"
         type="text"
+        className="mono"
         value={draft}
         spellCheck={false}
         title="Characters from darkest to brightest (at least 2)"
@@ -50,7 +58,41 @@ function RampInput({ ramp, onChange }: { ramp: string; onChange: (ramp: string) 
   );
 }
 
-function Presets() {
+/** What is on screen now, with the share and reset actions. */
+function CurrentLook() {
+  const s = useSettings((st) => st.settings);
+  const colourful = COLOURFUL.includes(s.style);
+  return (
+    <div className="look-card">
+      <div className={`look-card-glyphs${colourful ? ' colourful' : ''}`} style={colourful ? undefined : { color: cssColor(themeColors(s).fg) }} aria-hidden="true">
+        {GLYPHS[s.style]}
+      </div>
+      <div className="look-card-title">{STYLES[s.style].label}</div>
+      <p className="look-card-desc">{STYLE_INFO[s.style]}</p>
+      <div className="look-card-actions">
+        <button className="btn small" onClick={() => void copyShareLink()} title="Copy a link that opens the app with this look" data-testid="share-link">
+          <Icon name="link" size={15} />
+          Copy link
+        </button>
+        <button
+          className="btn small ghost"
+          title="Restore every setting to its default"
+          onClick={() => {
+            const before = useSettings.getState().settings;
+            useSettings.getState().reset();
+            log('ok', 'settings reset to defaults');
+            toast('Settings reset to defaults', 'ok', { label: 'Undo', run: () => useSettings.setState({ settings: before }) });
+          }}
+        >
+          <Icon name="replay" size={15} />
+          Reset all
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function Looks() {
   const presets = useSettings((s) => s.presets);
   const [name, setName] = useState('');
   const st = useSettings.getState;
@@ -66,60 +108,57 @@ function Presets() {
   };
   const user = Object.keys(presets);
   return (
-    <Section title="Presets">
-      <div className="preset-row" data-testid="presets">
-        {Object.keys(BUILTIN_PRESETS).map((n) => (
-          <button key={n} className="chip" onClick={() => apply(n)}>
-            {n}
-          </button>
-        ))}
+    <Section title="Looks" id="looks">
+      <div className="look-grid" data-testid="presets">
+        {Object.entries(BUILTIN_PRESETS).map(([n, p]) => {
+          const style = p.style ?? D.style;
+          const colourful = COLOURFUL.includes(style);
+          const fg = themeColors({ theme: p.theme ?? D.theme, customColor: p.customColor ?? D.customColor }).fg;
+          return (
+            <button key={n} className="look" onClick={() => apply(n)} title={`Apply the ${LOOK_LABEL[n] ?? n} look (${STYLES[style].label})`}>
+              <span className={`look-glyphs${colourful ? ' colourful' : ''}`} style={colourful ? undefined : { color: cssColor(fg) }} aria-hidden="true">
+                {GLYPHS[style]}
+              </span>
+              <span className="look-name">{LOOK_LABEL[n] ?? n}</span>
+              <span className="look-style">{STYLES[style].label}</span>
+            </button>
+          );
+        })}
       </div>
       {user.length > 0 && (
-        <div className="preset-row" style={{ marginTop: 6 }}>
+        <div className="user-looks" aria-label="Your looks">
           {user.map((n) => (
-            <span key={n} className="chip" role="button" tabIndex={0} onClick={() => apply(n)} onKeyDown={(e) => e.key === 'Enter' && apply(n)}>
-              ★ {n}
-              <span
-                className="x"
-                role="button"
-                aria-label={`Delete preset ${n}`}
-                onClick={(e) => {
-                  e.stopPropagation();
+            <span key={n} className="chip-group">
+              <button className="chip" onClick={() => apply(n)} title={`Apply "${n}"`}>
+                <Icon name="star" size={13} />
+                {n}
+              </button>
+              <button
+                className="chip-x"
+                aria-label={`Delete look ${n}`}
+                title="Delete"
+                onClick={() => {
                   st().deletePreset(n);
                   log('info', `deleted preset "${n}"`);
                 }}
               >
-                ✕
-              </span>
+                <Icon name="close" size={12} />
+              </button>
             </span>
           ))}
         </div>
       )}
       <form
-        className="inline"
-        style={{ marginTop: 8 }}
+        className="inline save-look"
         onSubmit={(e) => {
           e.preventDefault();
           save();
         }}
       >
-        <input type="text" value={name} placeholder="name this look" maxLength={40} onChange={(e) => setName(e.target.value)} aria-label="Preset name" />
+        <input type="text" value={name} placeholder="Name this look to save it" maxLength={40} onChange={(e) => setName(e.target.value)} aria-label="Look name" />
         <button className="btn small" type="submit" disabled={!name.trim()}>
+          <Icon name="plus" size={14} />
           Save
-        </button>
-        <button
-          className="btn small ghost"
-          type="button"
-          title="Restore default settings"
-          onClick={() => {
-            st().reset();
-            log('ok', 'settings reset to defaults');
-          }}
-        >
-          Reset
-        </button>
-        <button className="btn small ghost" type="button" title="Copy a link that opens the app with this look" onClick={() => void copyShareLink()} data-testid="share-link">
-          Copy link
         </button>
       </form>
     </Section>
@@ -128,45 +167,29 @@ function Presets() {
 
 export function StylePanel() {
   const [s, update] = useSettingsState();
-  const rec = useApp((st) => st.analysis?.rec.style);
   const media = useApp((st) => st.media);
   const preset = rampName(s.ramp);
   const usesRamp = s.style === 'classic' || s.style === 'color';
-  const usesSaturation = s.style === 'color' || s.style === 'blocks' || (s.tint && TINTABLE.includes(s.style));
+  const usesSaturation = COLOURFUL.includes(s.style) || (s.tint && TINTABLE.includes(s.style));
 
   return (
     <>
-      <Section title="Style">
-        <div className="style-grid" data-testid="styles">
-          {STYLE_IDS.map((id) => (
-            <button key={id} className="style-card" aria-pressed={s.style === id} onClick={() => update({ style: id })} data-style={id}>
-              <span className="name">
-                {STYLES[id].label}
-                {rec === id && <span className="badge" title="Suggested by the scene analysis">AI pick</span>}
-              </span>
-              <span className="glyphs" aria-hidden="true">
-                {GLYPHS[id]}
-              </span>
-              <span className="desc">{STYLE_INFO[id]}</span>
-            </button>
-          ))}
-        </div>
-      </Section>
+      <CurrentLook />
 
-      <Section title="Detail">
-        <Slider label="Columns" value={s.cols} min={COLS_MIN} max={COLS_MAX} step={1} onChange={(v) => update({ cols: v })} testId="cols" />
+      <Section title="Detail" id="detail">
+        <Slider label="Columns" value={s.cols} min={COLS_MIN} max={COLS_MAX} step={1} def={D.cols} onChange={(v) => update({ cols: v })} testId="cols" />
         <Hint>
           {s.cols > 240 && media?.kind !== 'image'
             ? 'Very fine grids can drop frames on live video.'
-            : 'More columns means smaller characters and more detail.'}
+            : 'More columns means smaller characters and more detail. Shortcut: [ and ].'}
         </Hint>
       </Section>
 
-      <Section title={`${STYLES[s.style].label} options`}>
+      <Section title={`${STYLES[s.style].label} options`} id="effect-options">
         {usesRamp && (
           <>
             <Select
-              label="Characters"
+              label="Character set"
               value={preset}
               options={[...Object.keys(RAMP_PRESETS), CUSTOM]}
               onChange={(v) => v !== CUSTOM && update({ ramp: RAMP_PRESETS[v] })}
@@ -176,18 +199,21 @@ export function StylePanel() {
         )}
         {s.style === 'matrix' && (
           <>
-            <Slider label="Rain speed" value={s.matrixSpeed} min={0} max={3} onChange={(v) => update({ matrixSpeed: v })} format={fixed(2)} />
-            <Slider label="Density" value={s.matrixDensity} min={0} max={1} onChange={(v) => update({ matrixDensity: v })} format={pct} />
+            <Slider label="Rain speed" value={s.matrixSpeed} min={0} max={3} def={D.matrixSpeed} onChange={(v) => update({ matrixSpeed: v })} format={fixed(2)} />
+            <Slider label="Density" value={s.matrixDensity} min={0} max={1} def={D.matrixDensity} onChange={(v) => update({ matrixDensity: v })} format={pct} />
           </>
         )}
         {s.style === 'code' && (
           <>
-            <Slider label="Flow speed" value={s.codeSpeed} min={0} max={40} step={0.5} onChange={(v) => update({ codeSpeed: v })} format={(v) => `${v} c/s`} />
-            <div className="field wide">
-              <label htmlFor="code-text">Source text</label>
+            <Slider label="Flow speed" value={s.codeSpeed} min={0} max={40} step={0.5} def={D.codeSpeed} onChange={(v) => update({ codeSpeed: v })} format={(v) => `${v} c/s`} />
+            <div className="field">
+              <label htmlFor="code-text" className="label">
+                Source text
+              </label>
               <textarea
                 id="code-text"
-                rows={5}
+                rows={4}
+                className="mono"
                 value={s.codeText}
                 spellCheck={false}
                 placeholder="Paste your own code or lyrics. Empty uses this app's own source code."
@@ -196,20 +222,32 @@ export function StylePanel() {
             </div>
           </>
         )}
-        {s.style === 'binary' && <Segmented label="Digits" value={s.binaryMode} options={BINARY_MODES} labels={{ binary: '0 / 1', hex: 'hex' }} onChange={(v) => update({ binaryMode: v })} />}
-        {s.style === 'braille' && <Segmented label="Dither" value={s.dither} options={DITHERS} labels={{ none: 'none', bayer: 'ordered', floyd: 'diffusion' }} onChange={(v) => update({ dither: v })} />}
-        {s.style === 'blocks' && <Segmented label="Blocks" value={s.blockMode} options={BLOCK_MODES} labels={{ half: '▀ half', quad: '▚ quadrant' }} onChange={(v) => update({ blockMode: v })} />}
+        {s.style === 'binary' && <Segmented label="Digits" value={s.binaryMode} options={BINARY_MODES} labels={{ binary: '0 / 1', hex: 'Hex' }} onChange={(v) => update({ binaryMode: v })} />}
+        {s.style === 'braille' && (
+          <Segmented label="Dither" value={s.dither} options={DITHERS} labels={{ none: 'None', bayer: 'Ordered', floyd: 'Diffusion' }} onChange={(v) => update({ dither: v })} />
+        )}
+        {s.style === 'blocks' && <Segmented label="Blocks" value={s.blockMode} options={BLOCK_MODES} labels={{ half: '▀ Half', quad: '▚ Quadrant' }} onChange={(v) => update({ blockMode: v })} />}
         {s.style === 'edges' && (
           <>
-            <Slider label="Sensitivity" value={0.62 - s.edgeThreshold} min={0.02} max={0.6} onChange={(v) => update({ edgeThreshold: Number((0.62 - v).toFixed(3)) })} format={fixed(2)} />
-            <Toggle label="Fill shading" checked={s.edgeFill} onChange={(v) => update({ edgeFill: v })} />
+            <Slider
+              label="Sensitivity"
+              value={0.62 - s.edgeThreshold}
+              min={0.02}
+              max={0.6}
+              def={0.62 - D.edgeThreshold}
+              onChange={(v) => update({ edgeThreshold: Number((0.62 - v).toFixed(3)) })}
+              format={fixed(2)}
+            />
+            <Toggle label="Fill shading" description="Shade flat areas between the outlines" checked={s.edgeFill} onChange={(v) => update({ edgeFill: v })} />
           </>
         )}
-        {usesSaturation && <Slider label="Saturation" value={s.saturation} min={0} max={2} onChange={(v) => update({ saturation: v })} format={fixed(2)} />}
-        {TINTABLE.includes(s.style) && <Toggle label="Use source colours" checked={s.tint} onChange={(v) => update({ tint: v })} />}
+        {usesSaturation && <Slider label="Saturation" value={s.saturation} min={0} max={2} def={D.saturation} onChange={(v) => update({ saturation: v })} format={fixed(2)} />}
+        {TINTABLE.includes(s.style) && (
+          <Toggle label="Use source colours" description="Tint the characters with the picture's own colours" checked={s.tint} onChange={(v) => update({ tint: v })} />
+        )}
       </Section>
 
-      <Presets />
+      <Looks />
     </>
   );
 }

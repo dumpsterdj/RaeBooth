@@ -301,11 +301,11 @@ export function sampleImage(width = 1280, height = 720): ImageMedia {
   g.fillStyle = '#e8fcff';
   g.shadowColor = '#00e5ff';
   g.shadowBlur = 18;
-  g.strokeText('TERMINAL', cx, height * 0.2);
-  g.fillText('TERMINAL', cx, height * 0.2);
+  g.strokeText('RAEBOOTH', cx, height * 0.2);
+  g.fillText('RAEBOOTH', cx, height * 0.2);
   g.shadowBlur = 0;
   g.font = `${Math.round(height * 0.045)}px "JetBrains Mono", Consolas, monospace`;
   g.fillStyle = '#9ff7ff';
-  g.fillText('based  media', cx, height * 0.31);
+  g.fillText('terminal  photo  booth', cx, height * 0.31);
   return { kind: 'image', name: 'sample.png', image: c, width, height, file: null, sample: true };
 }

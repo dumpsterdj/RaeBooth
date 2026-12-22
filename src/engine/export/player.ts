@@ -31,7 +31,7 @@ export async function buildPlayer(p: PlayerData, lang: PlayerLang): Promise<stri
   const title = safeComment(p.title);
   if (lang === 'node') {
     return `#!/usr/bin/env node
-// ${title} (TerminalBasedMedia terminal player)
+// ${title} (RaeBooth terminal player)
 // ${p.frames.length} frames, ${p.cols}x${p.rows} characters at ${p.fps} fps.
 // Run: node play.mjs   (resize your terminal to at least ${p.cols}x${p.rows}; press Ctrl+C to quit)
 import { gunzipSync } from 'node:zlib';
@@ -80,7 +80,7 @@ if (frames.length > 1 || LOOP) {
 `;
   }
   return `#!/usr/bin/env python3
-# ${title} (TerminalBasedMedia terminal player)
+# ${title} (RaeBooth terminal player)
 # ${p.frames.length} frames, ${p.cols}x${p.rows} characters at ${p.fps} fps.
 # Run: python play.py   (resize your terminal to at least ${p.cols}x${p.rows}; press Ctrl+C to quit)
 import base64

@@ -2,8 +2,29 @@ import { useEffect, useRef } from 'react';
 import { controller } from '../app/controller';
 import { commandHooks } from '../console/commands';
 import { useApp } from '../state/store';
+import { openPanel, useUi } from '../state/ui';
+import { Icon } from './icons';
 
 export const ACCEPT = 'image/*,video/*,.mkv,.mov,.m4v,.webm,.avif,.heic';
+
+function MediaChip() {
+  const media = useApp((s) => s.media);
+  const busy = useApp((s) => Boolean(s.loading || s.job));
+  if (!media) return null;
+  const label = media.kind === 'webcam' ? 'Live camera' : media.sample ? 'Sample picture' : media.name;
+  return (
+    <div className="media-chip" title={`${media.name} · ${media.width}×${media.height}`}>
+      <span className={`media-dot ${media.kind}`} aria-hidden="true" />
+      <span className="media-name">{label}</span>
+      <span className="media-size">
+        {media.width}×{media.height}
+      </span>
+      <button className="chip-x" disabled={busy} onClick={() => controller.closeMedia()} title="Close" aria-label="Close media">
+        <Icon name="close" size={14} />
+      </button>
+    </div>
+  );
+}
 
 export function Header() {
   const media = useApp((s) => s.media);
@@ -11,7 +32,10 @@ export function Header() {
   const job = useApp((s) => s.job);
   const cameras = useApp((s) => s.cameras);
   const cameraId = useApp((s) => s.cameraId);
-  const set = useApp((s) => s.set);
+  const setApp = useApp((s) => s.set);
+  const terminal = useUi((s) => s.terminal);
+  const inspector = useUi((s) => s.inspector);
+  const setUi = useUi((s) => s.set);
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -19,68 +43,75 @@ export function Header() {
   }, []);
 
   const busy = Boolean(loading || job);
+  const webcam = media?.kind === 'webcam';
 
   return (
-    <header className="header">
+    <header className="topbar">
       <div className="brand">
         <span className="brand-mark" aria-hidden="true">
           ▌▚
         </span>
-        <span>TerminalBasedMedia</span>
-        <small>media → terminal</small>
+        <span className="brand-name">RaeBooth</span>
+        <span className="brand-tag">Terminal art</span>
       </div>
 
-      <div className="header-actions">
-        <button className="btn" disabled={busy} onClick={() => fileRef.current?.click()} title="Open an image or video (O)" data-testid="open">
-          Open<span className="label-long"> file</span>
+      <nav className="sources" aria-label="Picture source">
+        <button className={`source${webcam ? ' active' : ''}`} disabled={busy} onClick={() => void controller.openWebcam()} title="Use your camera (W)" data-testid="webcam">
+          <Icon name="camera" />
+          <span>Camera</span>
         </button>
-        <button
-          className={`btn${media?.kind === 'webcam' ? ' active' : ''}`}
-          disabled={busy}
-          onClick={() => void controller.openWebcam()}
-          title="Use your camera (W)"
-          data-testid="webcam"
-        >
-          Webcam
+        <button className="source" disabled={busy} onClick={() => fileRef.current?.click()} title="Open a photo or video (O)" data-testid="open">
+          <Icon name="upload" />
+          <span>Upload</span>
         </button>
-        {media?.kind === 'webcam' && cameras.length > 1 && (
-          <select
-            aria-label="Camera"
-            value={cameraId}
-            disabled={busy}
-            onChange={(e) => void controller.openWebcam(e.target.value)}
-            style={{ maxWidth: 160 }}
-          >
-            {cameras.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.label}
-              </option>
-            ))}
-          </select>
-        )}
-        <button className="btn" disabled={busy} onClick={() => controller.openSample()} title="Load the built-in demo picture" data-testid="sample">
-          Sample
+        <button className={`source${media?.sample ? ' active' : ''}`} disabled={busy} onClick={() => controller.openSample()} title="Load the built-in demo picture" data-testid="sample">
+          <Icon name="sparkle" />
+          <span>Sample</span>
         </button>
-        {media && (
-          <span className="media-chip" title={`${media.name} ${media.width}x${media.height}`}>
-            <b>{media.kind === 'webcam' ? '● live' : media.name}</b> {media.width}x{media.height}
-          </span>
-        )}
-        {media && (
-          <button className="btn ghost small icon" disabled={busy} onClick={() => controller.closeMedia()} title="Close media" aria-label="Close media">
-            ✕
-          </button>
-        )}
-      </div>
+      </nav>
+
+      {webcam && cameras.length > 1 && (
+        <select className="camera-select" aria-label="Camera" value={cameraId} disabled={busy} onChange={(e) => void controller.openWebcam(e.target.value)}>
+          {cameras.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.label}
+            </option>
+          ))}
+        </select>
+      )}
+      <MediaChip />
 
       <div className="spacer" />
 
-      <button className="btn primary" disabled={!media} onClick={() => set({ panel: 'export' })} title="Export (E)" data-testid="export-tab">
-        Export
-      </button>
-      <button className="btn icon" onClick={() => set({ helpOpen: true })} title="Help and shortcuts (?)" aria-label="Help">
-        ?
-      </button>
+      <div className="topbar-actions">
+        <button
+          className={`icon-btn labelled${terminal ? ' active' : ''}`}
+          aria-pressed={terminal}
+          onClick={() => setUi({ terminal: !terminal })}
+          title="Terminal: type commands and see the log (`)"
+          data-testid="terminal-toggle"
+        >
+          <Icon name="terminal" />
+          <span className="label">Terminal</span>
+        </button>
+        <button
+          className={`icon-btn${inspector ? ' active' : ''}`}
+          aria-pressed={inspector}
+          onClick={() => setUi({ inspector: !inspector })}
+          title="Settings panel (I)"
+          aria-label="Settings panel"
+          data-testid="inspector-toggle"
+        >
+          <Icon name="sidebar" />
+        </button>
+        <button className="icon-btn" onClick={() => setApp({ helpOpen: true })} title="Help and shortcuts (?)" aria-label="Help">
+          <Icon name="help" />
+        </button>
+        <button className="btn primary" disabled={!media} onClick={() => openPanel('export')} title="Export (E)" data-testid="export-tab">
+          <Icon name="export" size={16} />
+          Export
+        </button>
+      </div>
 
       <input
         ref={fileRef}

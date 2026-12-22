@@ -14,11 +14,11 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['logo.svg', 'apple-touch-icon-180x180.png'],
       manifest: {
-        name: 'TerminalBasedMedia',
-        short_name: 'TBM',
-        description: 'Turn images, videos and your webcam into living terminal art.',
-        theme_color: '#050805',
-        background_color: '#050805',
+        name: 'RaeBooth',
+        short_name: 'RaeBooth',
+        description: 'A terminal-art photo booth: turn images, videos and your webcam into living terminal art.',
+        theme_color: '#07080a',
+        background_color: '#07080a',
         display: 'standalone',
         icons: [
           { src: 'pwa-64x64.png', sizes: '64x64', type: 'image/png' },

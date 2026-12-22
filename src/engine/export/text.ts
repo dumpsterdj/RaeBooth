@@ -51,7 +51,7 @@ function escapeHtml(s: string): string {
 }
 
 /** Standalone HTML page with colour runs merged into spans. */
-export function gridToHtml(grid: Grid, theme: ThemeColors, title = 'TerminalBasedMedia'): string {
+export function gridToHtml(grid: Grid, theme: ThemeColors, title = 'RaeBooth'): string {
   const rows: string[] = [];
   for (let y = 0; y < grid.rows; y++) {
     let html = '';
